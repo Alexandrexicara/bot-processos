@@ -1,4 +1,4 @@
-const escavador = require('./services/escavador');
+const renderApi = require('./services/renderApi');
 const datajud = require('./services/datajud');
 const jusbrasil = require('./services/jusbrasil');
 const vigilant = require('./services/vigilant');
@@ -28,13 +28,13 @@ async function consultarProcesso(query, user) {
         } catch (err) {
             console.error('[apiRouter] ❌ Erro DataJud:', err.message);
         }
-        // Fallback: Escavador para processo
-        console.log('[apiRouter] ⚡ DataJud sem resultado, tentando Escavador...');
+        // Fallback: RenderAPI para processo
+        console.log('[apiRouter] ⚡ DataJud sem resultado, tentando RenderAPI...');
     }
 
     // ── BUSCA POR OAB ────────────────────────────────────
     // 1. Jusbrasil (busca dedicada por OAB)
-    // 2. Escavador (endpoint /advogado/processos)
+    // 2. RenderAPI (endpoint /buscar/oab)
     // 3. DataJud (fallback — busca textual no tribunal do estado)
     if (q.tipo === 'oab') {
         // Jusbrasil primeiro
@@ -48,16 +48,16 @@ async function consultarProcesso(query, user) {
         } catch (err) {
             console.error('[apiRouter] ❌ Erro Jusbrasil:', err.message);
         }
-        // Escavador como fallback
+        // RenderAPI como fallback
         try {
-            console.log('[apiRouter] ⚡ Consultando Escavador (OAB)...');
-            const esc = await escavador.consultar(q);
-            if (Array.isArray(esc) && esc.length > 0) {
-                esc.forEach(r => r.fonte = escavador.nome);
-                return esc;
+            console.log('[apiRouter] ⚡ Consultando RenderAPI (OAB)...');
+            const render = await renderApi.consultar(q);
+            if (Array.isArray(render) && render.length > 0) {
+                render.forEach(r => r.fonte = renderApi.nome);
+                return render;
             }
         } catch (err) {
-            console.error('[apiRouter] ❌ Erro Escavador OAB:', err.message);
+            console.error('[apiRouter] ❌ Erro RenderAPI OAB:', err.message);
         }
         // DataJud como último fallback
         try {
@@ -74,28 +74,28 @@ async function consultarProcesso(query, user) {
     }
 
     // ── BUSCA POR CPF / CNPJ / NOME ──────────────────────
-    // Escavador primeiro → se falhar, DataJud como fallback
+    // RenderAPI primeiro → se falhar, DataJud como fallback
     try {
-        console.log('[apiRouter] ⚡ Consultando Escavador...');
-        const esc = await escavador.consultar(q);
+        console.log('[apiRouter] ⚡ Consultando RenderAPI...');
+        const render = await renderApi.consultar(q);
 
-        console.log('[apiRouter] 📦 Escavador:', JSON.stringify(esc).substring(0, 1000));
+        console.log('[apiRouter] 📦 RenderAPI:', JSON.stringify(render).substring(0, 1000));
 
         // Array com resultados
-        if (Array.isArray(esc) && esc.length > 0) {
-            esc.forEach(r => r.fonte = escavador.nome);
-            return esc;
+        if (Array.isArray(render) && render.length > 0) {
+            render.forEach(r => r.fonte = renderApi.nome);
+            return render;
         }
 
         // Objeto único
-        if (esc && typeof esc === 'object' && !Array.isArray(esc) && esc.numero) {
-            esc.fonte = escavador.nome;
-            return [esc];
+        if (render && typeof render === 'object' && !Array.isArray(render) && render.numero) {
+            render.fonte = renderApi.nome;
+            return [render];
         }
 
-        console.log('[apiRouter] ⚠️ Nenhum resultado do Escavador');
+        console.log('[apiRouter] ⚠️ Nenhum resultado do RenderAPI');
     } catch (err) {
-        console.error('[apiRouter] ❌ Erro Escavador:', err.response?.data || err.message);
+        console.error('[apiRouter] ❌ Erro RenderAPI:', err.response?.data || err.message);
     }
 
     // ── FALLBACK: DataJud para CPF / CNPJ ──────────────
