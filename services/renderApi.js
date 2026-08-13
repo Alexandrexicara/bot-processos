@@ -11,24 +11,23 @@ const headers = {
 console.log(`[RenderAPI] 🔑 API Key configurada`);
 
 function formatar(p) {
-    // A API do Render deve retornar dados no mesmo formato que o Escavador
-    // Se o formato for diferente, precisará ajustar aqui
+    // Mapeamento dos campos da API do Render para o formato padrão
     return {
-        numero: p.numero_cnj || p.numeroProcesso || p.numero || '',
+        numero: p.numero || '',
         tribunal: p.tribunal || '',
         tribunal_descricao: p.tribunal_descricao || '',
         classe: p.classe || '',
         assunto: p.assunto || '',
         area: p.area || '',
         data: p.data || '',
-        data_ultima_movimentacao: p.data_ultima_movimentacao || '',
+        data_ultima_movimentacao: p.dataUltimaMovimentacao || p.data_ultima_movimentacao || '',
         grau: p.grau || '',
-        orgaoJulgador: p.orgaoJulgador || '',
+        orgaoJulgador: p.orgao || p.orgaoJulgador || '',
         situacao: p.situacao || '',
         polo_ativo: p.polo_ativo || '',
         polo_passivo: p.polo_passivo || '',
         sistema: p.sistema || '',
-        valor_causa: p.valor_causa || '',
+        valor_causa: p.valor || p.valor_causa || '',
         segredo_justica: p.segredo_justica || false,
         url: p.url || '',
         quantidade_movimentacoes: p.quantidade_movimentacoes || 0,
@@ -69,7 +68,8 @@ async function consultarOAB(estado, numero) {
         console.log(`[RenderAPI] STATUS: ${res.status}`);
         
         const data = res.data;
-        const processos = Array.isArray(data) ? data : (data?.items || data?.data || data?.resultados || []);
+        // A API do Render retorna { sucesso: true, dados: { processos: [...] } }
+        const processos = data?.dados?.processos || data?.processos || (Array.isArray(data) ? data : []);
         
         console.log(`[RenderAPI] ✅ ${processos.length} resultados`);
         return processos.map(formatar);
