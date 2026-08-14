@@ -55,6 +55,7 @@ function mostrarSecao(secao, event) {
 
     if (secao === 'usuarios') carregarUsuarios();
     if (secao === 'config') carregarConfig();
+    if (secao === 'plano') carregarPlano();
 }
 
 async function carregarProcessos() {
@@ -729,31 +730,141 @@ async function toggleUsuario(userId, novoAtivo) {
 }
 
 async function aprovarPagamento(userId) {
-    if (!confirm('Confirmar pagamento e liberar acesso deste usuário?')) return;
+    if (!confirm('Confirmar pagamento e liberar acesso por 30 dias? Uma API Key exclusiva será gerada automaticamente.')) return;
     try {
-        const res = await fetch('/usuario/' + userId, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-            body: JSON.stringify({ ativo: true, status_pagamento: 'aprovado' })
+        const res = await fetch('/assinatura/aprovar/' + userId, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
         });
         const data = await res.json();
-        if (data.success) carregarUsuarios();
-        else alert('Erro: ' + (data.error || 'Falha ao aprovar'));
+        if (data.success) {
+            alert('✅ Assinatura aprovada!\nAPI Key gerada: ' + (data.api_key || '—') + '\nVence em: ' + (data.vence_em ? new Date(data.vence_em).toLocaleDateString('pt-BR') : '30 dias'));
+            carregarUsuarios();
+        } else {
+            alert('Erro: ' + (data.error || 'Falha ao aprovar'));
+        }
     } catch (err) { alert('Erro de conexão'); }
 }
 
 async function rejeitarPagamento(userId) {
     if (!confirm('Rejeitar pagamento e manter usuário bloqueado?')) return;
     try {
-        const res = await fetch('/usuario/' + userId, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-            body: JSON.stringify({ status_pagamento: 'rejeitado' })
+        const res = await fetch('/assinatura/rejeitar/' + userId, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }
         });
         const data = await res.json();
         if (data.success) carregarUsuarios();
         else alert('Erro: ' + (data.error || 'Falha ao rejeitar'));
     } catch (err) { alert('Erro de conexão'); }
+}
+
+// ── Plano / Assinatura (cliente) ──────────────────────────────────────────────
+async function carregarPlano() {
+    const statusEl = document.getElementById('plano-status');
+    const apikeyCard = document.getElementById('plano-apikey-card');
+    const apikeyEl = document.getElementById('plano-apikey');
+    if (!statusEl) return;
+
+    statusEl.innerHTML = '<p style="color:#888;">⏳ Carregando informações do plano...</p>';
+
+    try {
+        const res = await fetchComTimeout('/assinatura/status', {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        const data = await res.json();
+
+        if (data.api_key && apikeyCard && apikeyEl) {
+            apikeyCard.style.display = 'block';
+            apikeyEl.textContent = data.api_key;
+        } else if (apikeyCard) {
+            apikeyCard.style.display = 'none';
+        }
+
+        let statusHtml = '';
+        if (data.status === 'aprovado' || data.ativo) {
+            const vence = data.assinatura_vence_em ? new Date(data.assinatura_vence_em).toLocaleDateString('pt-BR') : '—';
+            statusHtml = `
+                <div style="background:#0d2b0d; border:1px solid #39FF14; border-radius:10px; padding:16px;">
+                    <p style="color:#39FF14; font-size:15px; font-weight:bold; margin:0 0 8px;">✅ Assinatura Ativa</p>
+                    <p style="color:#aaa; font-size:13px; margin:4px 0;">Status: <strong style="color:#fff;">${data.status_pagamento || 'aprovado'}</strong></p>
+                    <p style="color:#aaa; font-size:13px; margin:4px 0;">Vence em: <strong style="color:#39FF14;">${vence}</strong></p>
+                    <p style="color:#aaa; font-size:13px; margin:4px 0;">Plano: <strong style="color:#fff;">${data.modo === 'pago' ? 'Mensal R$150/mês' : data.modo}</strong></p>
+                </div>`;
+        } else if (data.status_pagamento === 'pendente' || data.status_pagamento === 'solicitado') {
+            statusHtml = `
+                <div style="background:#2b2200; border:1px solid #FFD700; border-radius:10px; padding:16px;">
+                    <p style="color:#FFD700; font-size:15px; font-weight:bold; margin:0 0 8px;">⏳ Aguardando Aprovação</p>
+                    <p style="color:#aaa; font-size:13px;">Seu comprovante foi enviado. O administrador irá ativar em até 24h.</p>
+                </div>`;
+        } else if (data.status_pagamento === 'vencido') {
+            statusHtml = `
+                <div style="background:#2b0000; border:1px solid #ff4444; border-radius:10px; padding:16px;">
+                    <p style="color:#ff4444; font-size:15px; font-weight:bold; margin:0 0 8px;">⛔ Assinatura Vencida</p>
+                    <p style="color:#aaa; font-size:13px;">Renove sua assinatura enviando o comprovante PIX abaixo.</p>
+                </div>`;
+        } else {
+            statusHtml = `
+                <div style="background:#1a1a1a; border:1px solid #444; border-radius:10px; padding:16px;">
+                    <p style="color:#aaa; font-size:15px; font-weight:bold; margin:0 0 8px;">📭 Sem Assinatura Ativa</p>
+                    <p style="color:#888; font-size:13px;">Você ainda não possui uma assinatura. Envie o comprovante PIX abaixo para ativar.</p>
+                </div>`;
+        }
+        statusEl.innerHTML = statusHtml;
+    } catch (err) {
+        statusEl.innerHTML = `<p style="color:#ff4444;">❌ Erro ao carregar plano: ${err.message}</p>`;
+    }
+}
+
+async function solicitarAssinatura() {
+    const comprovante = document.getElementById('input-comprovante')?.value?.trim();
+    const msgEl = document.getElementById('plano-msg');
+    if (!msgEl) return;
+
+    if (!comprovante) {
+        msgEl.textContent = '⚠️ Cole o ID ou comprovante do PIX antes de enviar.';
+        msgEl.style.color = '#FFD700';
+        msgEl.style.display = 'block';
+        return;
+    }
+
+    msgEl.textContent = '⏳ Enviando solicitação...';
+    msgEl.style.color = '#aaa';
+    msgEl.style.display = 'block';
+
+    try {
+        const res = await fetchComTimeout('/assinatura/solicitar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+            body: JSON.stringify({ comprovante })
+        });
+        const data = await res.json();
+        if (data.success) {
+            msgEl.textContent = '✅ Solicitação enviada! O administrador irá ativar em até 24h.';
+            msgEl.style.color = '#39FF14';
+            document.getElementById('input-comprovante').value = '';
+            carregarPlano();
+        } else {
+            msgEl.textContent = '❌ ' + (data.error || 'Erro ao enviar solicitação.');
+            msgEl.style.color = '#ff4444';
+        }
+    } catch (err) {
+        msgEl.textContent = '❌ Erro de conexão: ' + err.message;
+        msgEl.style.color = '#ff4444';
+    }
+}
+
+function copiarApiKey() {
+    const apikeyEl = document.getElementById('plano-apikey');
+    if (!apikeyEl || !apikeyEl.textContent) return;
+    navigator.clipboard.writeText(apikeyEl.textContent).then(() => {
+        const btn = event.target;
+        const original = btn.textContent;
+        btn.textContent = '✅ Copiado!';
+        setTimeout(() => { btn.textContent = original; }, 2000);
+    }).catch(() => {
+        prompt('Copie sua API Key:', apikeyEl.textContent);
+    });
 }
 
 // ── Inicializar ──

@@ -71,6 +71,7 @@
     <!-- Menu Cliente -->
     <div id="menu-cliente" class="menu">
         <button class="menu-btn active" onclick="mostrarSecao('processos', event)">Meus Processos</button>
+        <button class="menu-btn" onclick="mostrarSecao('plano', event)">💳 Meu Plano</button>
         <button class="menu-btn" onclick="mostrarSecao('config', event)">Configurações</button>
     </div>
 
@@ -177,6 +178,44 @@
             <button type="submit">Cadastrar</button>
             <p id="cad-msg"></p>
         </form>
+    </section>
+
+    <!-- Seção Meu Plano (Cliente) -->
+    <section id="sec-plano" class="secao">
+        <h3>💳 Meu Plano</h3>
+        <div id="plano-status" style="margin-bottom:24px;"></div>
+
+        <!-- Card da API Key -->
+        <div id="plano-apikey-card" style="display:none; background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:20px; margin-bottom:20px;">
+            <h4 style="color:#39FF14; margin:0 0 12px;">🔑 Sua API Key Exclusiva</h4>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <code id="plano-apikey" style="background:#111; color:#39FF14; padding:10px 16px; border-radius:8px; font-size:13px; word-break:break-all; flex:1; border:1px solid #333;"></code>
+                <button onclick="copiarApiKey()" style="padding:10px 18px; background:#39FF14; color:#000; border:none; border-radius:8px; font-weight:bold; cursor:pointer; white-space:nowrap;">📋 Copiar</button>
+            </div>
+            <p style="color:#888; font-size:12px; margin-top:10px;">⚠️ Guarde esta chave com segurança. Use-a para integrar com outros sistemas.</p>
+        </div>
+
+        <!-- Assinatura Mensal -->
+        <div style="background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:24px; margin-bottom:20px;">
+            <h4 style="color:#FF5E00; margin:0 0 16px;">📅 Plano Mensal — R$ 150,00/mês</h4>
+            <p style="color:#aaa; font-size:13px; margin-bottom:16px;">Pague via PIX mensalmente. Após enviar o comprovante, o administrador ativa em até 24h e sua API Key fica disponível.</p>
+
+            <div style="background:#111; border:1px solid rgba(57,255,20,0.2); border-radius:10px; padding:16px; margin-bottom:16px;">
+                <p style="color:#39FF14; font-weight:bold; margin:0 0 8px;">📲 Dados para PIX:</p>
+                <p style="color:#ccc; font-size:13px; margin:4px 0;">Chave: <strong style="color:#fff;">santossilvac990@gmail.com</strong></p>
+                <p style="color:#ccc; font-size:13px; margin:4px 0;">Banco: <strong style="color:#fff;">PagBank</strong></p>
+                <p style="color:#ccc; font-size:13px; margin:4px 0;">Titular: <strong style="color:#fff;">Celio Santos Silva</strong></p>
+                <p style="color:#ccc; font-size:13px; margin:4px 0;">Valor: <strong style="color:#39FF14;">R$ 150,00</strong></p>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                <input type="text" id="input-comprovante" placeholder="Cole aqui o ID ou comprovante do PIX" style="padding:12px; background:#111; border:1px solid #444; border-radius:8px; color:#fff; font-size:13px;">
+                <button onclick="solicitarAssinatura()" style="padding:13px; background:linear-gradient(135deg,#39FF14,#00cc00); color:#000; border:none; border-radius:8px; font-weight:bold; font-size:14px; cursor:pointer;">
+                    ✅ Enviar Comprovante e Solicitar Ativação
+                </button>
+                <p id="plano-msg" style="color:#39FF14; font-size:13px; display:none;"></p>
+            </div>
+        </div>
     </section>
 
     <!-- Seção Config (Cliente) -->

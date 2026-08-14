@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+const crypto  = require('crypto');
 const pool = require('./db');
 const { carregarBots, iniciarBot, pararBot } = require('./botManager');
 const { gerarToken, authMiddleware, adminMiddleware, hashSenha, verificarSenha } = require('./auth');
@@ -9,6 +10,11 @@ const { gerarPDFProcesso } = require('./services/pdfService');
 const app = express();
 app.use(express.json());
 app.use(express.static('public'));
+
+// ── Gera API Key única ──────────────────────────────────────────────────────
+function gerarApiKey() {
+    return 'bp_' + crypto.randomBytes(24).toString('hex');
+}
 
 // Limpa o telegram_id de links, @ e espaços
 function limparTelegramId(raw) {
@@ -722,10 +728,172 @@ app.post('/webhook/:userId', async (req, res) => {
     }
 });
 
+// ════════════════════════════════════════════════════════
+// PLANO MENSAL — R$150/mês
+// ════════════════════════════════════════════════════════
+
+// Solicitar assinatura mensal: registra pedido e devolve dados PIX
+app.post('/assinatura/solicitar', authMiddleware, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const userRes = await pool.query('SELECT * FROM usuarios WHERE id=$1', [userId]);
+        const user = userRes.rows[0];
+
+        // Gera api_key se não tiver ainda
+        let apiKey = user.api_key;
+        if (!apiKey) {
+            apiKey = gerarApiKey();
+            await pool.query('UPDATE usuarios SET api_key=$1 WHERE id=$2', [apiKey, userId]);
+        }
+
+        // Registra pedido pendente de assinatura
+        await pool.query(
+            "UPDATE usuarios SET status_pagamento='pendente', comprovante=$1 WHERE id=$2",
+            [req.body.comprovante || null, userId]
+        );
+
+        res.json({
+            success: true,
+            api_key: apiKey,
+            message: 'Pedido registrado! Realize o PIX abaixo e envie o comprovante.',
+            pix: {
+                chave: 'santossilvac990@gmail.com',
+                banco: 'PagBank',
+                titular: 'Celio Santos Silva',
+                valor: 'R$ 150,00',
+                descricao: `Plano Mensal — conta ${user.email}`
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Renovar assinatura (usuário envia comprovante mensal)
+app.post('/assinatura/renovar', authMiddleware, async (req, res) => {
+    const { comprovante } = req.body;
+    if (!comprovante) return res.status(400).json({ error: 'Comprovante obrigatório' });
+
+    try {
+        await pool.query(
+            "UPDATE usuarios SET comprovante=$1, status_pagamento='pendente' WHERE id=$2",
+            [comprovante, req.user.id]
+        );
+        res.json({ success: true, message: 'Comprovante enviado! Aguarde aprovação do administrador.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Admin aprova assinatura: ativa usuário, define vencimento +30 dias, gera api_key
+app.post('/assinatura/aprovar/:userId', authMiddleware, adminMiddleware, async (req, res) => {
+    const userId = req.params.userId;
+    try {
+        const userRes = await pool.query('SELECT * FROM usuarios WHERE id=$1', [userId]);
+        const user = userRes.rows[0];
+        if (!user) return res.status(404).json({ error: 'Usuário não encontrado' });
+
+        // Gera api_key se não tiver
+        let apiKey = user.api_key;
+        if (!apiKey) {
+            apiKey = gerarApiKey();
+        }
+
+        // Vencimento = hoje + 30 dias
+        const vencimento = new Date();
+        vencimento.setDate(vencimento.getDate() + 30);
+
+        await pool.query(
+            `UPDATE usuarios
+             SET ativo=true, status_pagamento='aprovado', api_key=$1,
+                 assinatura_vence_em=$2, modo='pago'
+             WHERE id=$3`,
+            [apiKey, vencimento, userId]
+        );
+
+        // Reinicia bot se tiver token
+        if (user.bot_token) {
+            await iniciarBot(user.bot_token, parseInt(userId));
+        }
+
+        res.json({
+            success: true,
+            message: `Assinatura aprovada até ${vencimento.toLocaleDateString('pt-BR')}`,
+            api_key: apiKey,
+            vencimento: vencimento
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Admin rejeita pagamento
+app.post('/assinatura/rejeitar/:userId', authMiddleware, adminMiddleware, async (req, res) => {
+    try {
+        await pool.query(
+            "UPDATE usuarios SET status_pagamento='rejeitado' WHERE id=$1",
+            [req.params.userId]
+        );
+        res.json({ success: true, message: 'Pagamento rejeitado.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Status da assinatura do usuário logado
+app.get('/assinatura/status', authMiddleware, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT id, email, tipo, modo, ativo, status_pagamento,
+                    api_key, assinatura_vence_em, criado_em
+             FROM usuarios WHERE id=$1`,
+            [req.user.id]
+        );
+        const u = result.rows[0];
+        const hoje = new Date();
+        const vence = u.assinatura_vence_em ? new Date(u.assinatura_vence_em) : null;
+        const diasRestantes = vence ? Math.ceil((vence - hoje) / (1000 * 60 * 60 * 24)) : null;
+        const vencida = vence ? vence < hoje : false;
+
+        res.json({
+            ...u,
+            dias_restantes: diasRestantes,
+            assinatura_vencida: vencida,
+            plano: u.modo === 'pago' ? 'Mensal' : (u.tipo === 'admin' ? 'Admin' : 'Gratuito')
+        });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // Health check endpoint
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', uptime: process.uptime() });
 });
+
+// ── Job: bloqueia assinaturas mensais vencidas a cada hora ───────────────────
+setInterval(async () => {
+    try {
+        const resultado = await pool.query(`
+            UPDATE usuarios
+            SET ativo = false, status_pagamento = 'vencido'
+            WHERE modo = 'pago'
+              AND tipo != 'admin'
+              AND assinatura_vence_em IS NOT NULL
+              AND assinatura_vence_em < NOW()
+              AND ativo = true
+            RETURNING id, email
+        `);
+        if (resultado.rows.length > 0) {
+            for (const u of resultado.rows) {
+                pararBot(u.id);
+                console.log(`[Assinatura] ⛔ Bloqueado por vencimento: ${u.email} (id=${u.id})`);
+            }
+        }
+    } catch (err) {
+        console.error('[Assinatura] Erro no job de vencimento:', err.message);
+    }
+}, 60 * 60 * 1000); // a cada 1 hora
 
 // Keep-alive: ping no próprio servidor a cada 10 minutos para evitar que o Render durma
 if (process.env.BASE_URL) {
@@ -809,6 +977,10 @@ async function criarTabelas() {
         } catch (e) { /* Coluna já existe */ }
         try {
             await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS status_pagamento VARCHAR(20) DEFAULT 'pendente'`);
+        } catch (e) { /* Coluna já existe */ }
+        // Migração: assinatura mensal
+        try {
+            await pool.query(`ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS assinatura_vence_em TIMESTAMP`);
         } catch (e) { /* Coluna já existe */ }
 
         // Tabela de consultas públicas (links compartilháveis do bot)
