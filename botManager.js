@@ -210,14 +210,12 @@ async function iniciarBot(token, userId) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// MODO LINK: Busca múltiplos resultados e envia LINK para página web
-// O usuário clica no link e vê todos os processos com links para tribunais
+// MODO ARQUIVO: Busca múltiplos resultados e entrega detalhes.txt
+// com link clicável direto para o tribunal de cada processo
 // ═══════════════════════════════════════════════════════════
 async function processarConsultaArquivo(bot, chatId, query, userId, label) {
-    // 1. "Buscando processos..."
     const msgBuscando = await bot.sendMessage(chatId, `🔍 Buscando processos...`);
 
-    // Keep-alive typing
     bot.sendChatAction(chatId, 'typing');
     const typingInterval = setInterval(() => {
         bot.sendChatAction(chatId, 'typing');
@@ -240,9 +238,8 @@ async function processarConsultaArquivo(bot, chatId, query, userId, label) {
 
         const lista = Array.isArray(resultados) ? resultados : [resultados];
 
-        // 2. "✅ Encontrados X processos"
         await bot.editMessageText(
-            `✅ Encontrados ${lista.length} processos\n\n⏳ Gerando link com todos os detalhes...`,
+            `✅ Encontrados ${lista.length} processos — gerando detalhes...`,
             { chat_id: chatId, message_id: msgBuscando.message_id }
         );
 
@@ -260,75 +257,27 @@ async function processarConsultaArquivo(bot, chatId, query, userId, label) {
             }
         }
 
-        // 3. Gerar ID único para a consulta pública
-        const consultaId = crypto.randomBytes(16).toString('hex');
-        const telefones = coletarTelefones(lista);
-
-        // 4. Salvar consulta pública no banco
-        const queryTexto = query.tipo === 'oab'
-            ? `OAB ${query.uf} ${query.numero}`
-            : `${query.tipo}: ${query.numero}`;
-
-        await pool.query(
-            `INSERT INTO consultas_publicas (id, tipo, query_texto, label, resultados, telefones)
-             VALUES ($1, $2, $3, $4, $5, $6)`,
-            [consultaId, query.tipo || 'outro', queryTexto, label, JSON.stringify(lista), JSON.stringify(telefones)]
-        );
-
-        // 5. Gerar o link público
-        const linkPublico = BASE_URL ? `${BASE_URL}/resultados/${consultaId}` : `https://bot-processos.onrender.com/resultados/${consultaId}`;
-
-        // 6. Enviar cada processo como mensagem individual (modelo SupremoDo7)
-        for (let i = 0; i < lista.length; i++) {
-            const p = lista[i];
-            const msgProc = formatarProcessoMsg(p, linkPublico);
-
-            // Botões: Detalhes + Alvará
-            const botoesProc = {
-                inline_keyboard: [
-                    [
-                        { text: '📥 Baixar Alvará', url: `${linkPublico}/processo/${encodeURIComponent(p.numero || '')}#alvara` }
-                    ],
-                    [
-                        { text: '📱 Enviar WhatsApp', url: `https://wa.me/?text=${encodeURIComponent('📄 *PROCESSO:*\n' + msgProc)}` },
-                        { text: '📄 PDF', callback_data: 'pdf:' + (p.numero || '') }
-                    ]
-                ]
-            };
-
-            await bot.sendMessage(chatId, msgProc, {
-                reply_markup: botoesProc,
-                disable_web_page_preview: true
-            });
-
-            // Pequeno delay entre mensagens para não travar
-            if (i < lista.length - 1) {
-                await new Promise(r => setTimeout(r, 300));
-            }
-        }
-
-        // 7. Gerar e enviar arquivo detalhes.txt como DOCUMENTO (igual ao SupremoDo7)
-        const txtContent = gerarDetalhesTxt(lista, query, label, linkPublico);
+        // Gerar e enviar SOMENTE o arquivo detalhes.txt com links de tribunal
+        const txtContent = gerarDetalhesTxt(lista, query, label);
         const txtBuffer = Buffer.from(txtContent, 'utf-8');
 
-        // Nome do arquivo: temp_UF_NUMERO_detalhes.txt
         let fileName = '';
         if (query.tipo === 'oab') {
-            fileName = `temp_${query.uf}${query.numero}_detalhes.txt`;
+            fileName = `OAB_${query.uf}${query.numero}_detalhes.txt`;
         } else if (query.tipo === 'cpf' || query.tipo === 'cnpj') {
-            fileName = `temp_${query.numero}_detalhes.txt`;
+            fileName = `${query.numero}_detalhes.txt`;
         } else {
-            fileName = `temp_${label.replace(/\s+/g, '_')}_detalhes.txt`;
+            fileName = `${label.replace(/\s+/g, '_')}_detalhes.txt`;
         }
 
-        // Coletar telefones (já coletados antes, reutilizar)
+        const telefones = coletarTelefones(lista);
         const temTelefones = telefones.length > 0;
 
         const caption =
-            `📄 Arquivo detalhes.txt gerado\n\n` +
+            `✅ <b>${lista.length} processo(s) encontrado(s)</b>\n\n` +
             `${query.tipo === 'oab' ? `OAB: ${query.uf}${query.numero}` : `Busca: ${label}`}\n` +
-            `Processos: ${lista.length}\n` +
-            `${temTelefones ? '📞 Telefones incluídos nos detalhes' : ''}`;
+            `${temTelefones ? '\n📞 Telefones incluídos' : ''}\n\n` +
+            `Cada processo tem o link do tribunal para acesso direto.`;
 
         await bot.sendDocument(chatId, txtBuffer, {
             caption: caption,
@@ -337,28 +286,6 @@ async function processarConsultaArquivo(bot, chatId, query, userId, label) {
             filename: fileName,
             contentType: 'text/plain'
         });
-
-        // 8. Mensagem final
-        const msgFinal =
-            `✅ <b>${lista.length} processo(s) encontrado(s)</b>\n\n` +
-            `📄 <a href="${linkPublico}">detalhes.txt</a>\n\n` +
-            `${query.tipo === 'oab' ? `OAB: ${query.uf}${query.numero}` : `Busca: ${label}`}\n` +
-            `\n💡 Clique em <b>detalhes.txt</b> para ver todos os processos e baixar alvarás`;
-
-        await bot.sendMessage(chatId, msgFinal, {
-            parse_mode: 'HTML',
-            disable_web_page_preview: false
-        });
-
-        // 9. Botões de ação: PDF completo
-        const botoes = {
-            inline_keyboard: [
-                [
-                    { text: '📥 PDF Completo', callback_data: 'pdf_todos:' + label }
-                ]
-            ]
-        };
-        bot.sendMessage(chatId, '📊 Deseja gerar o PDF completo com todos os processos?', { reply_markup: botoes });
 
     } catch (err) {
         clearInterval(typingInterval);
@@ -529,44 +456,122 @@ function formatarProcessoMsg(p, linkPublico) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// Gerar conteúdo do detalhes.txt (formato idêntico ao SupremoDo7)
-// Enviado como DOCUMENTO no Telegram
+// Mapeamento tribunal DataJud → URL de consulta pública
 // ═══════════════════════════════════════════════════════════
-function gerarDetalhesTxt(lista, query, label, linkPublico) {
+const TRIBUNAL_URLS = {
+    // Tribunais estaduais
+    'TJSP': 'https://esaj.tjsp.jus.br/cpopg/show.do?processo.codigo=',
+    'TJRJ': 'https://www4.tjrj.jus.br/consultaProcessoWebV2/consultaMov.do?numProcesso=',
+    'TJMG': 'https://www4.tjmg.jus.br/juridico/sf/proc_resultado2.jsp?numProcesso=',
+    'TJRS': 'https://www.tjrs.jus.br/site_php/consulta/consulta_processo.php?q=',
+    'TJPR': 'https://projudi.tjpr.jus.br/projudi/processo/detalheProcesso.do?numero=',
+    'TJBA': 'https://esaj.tjba.jus.br/cpopg/show.do?processo.codigo=',
+    'TJSC': 'https://esaj.tjsc.jus.br/cpopg/show.do?processo.codigo=',
+    'TJDFT': 'https://cache.tjdft.jus.br/consultaProcessual/consultaProcessual?pId=',
+    'TJES': 'https://sistemas.tjes.jus.br/bnmp/consulta-processo?numero=',
+    'TJGO': 'https://projudi.tjgo.jus.br/BuscaProcesso?PaginaAtual=1&NumeroProcesso=',
+    'TJPE': 'https://srv01.tjpe.jus.br/consultaprocessoeletronico/processo/',
+    'TJCE': 'https://esaj.tjce.jus.br/cpopg/show.do?processo.codigo=',
+    'TJMS': 'https://esaj.tjms.jus.br/cpopg5/show.do?processo.codigo=',
+    'TJMT': 'https://consultasaj.tjmt.jus.br/cpopg/show.do?processo.codigo=',
+    'TJPA': 'https://libra.tjpa.jus.br/LIBRA/usuario/processo/cpopg/show?processo=',
+    'TJAM': 'https://consultasaj.tjam.jus.br/cposg/show.do?processo.codigo=',
+    'TJMA': 'https://consultasaj.tjma.jus.br/cpopg/show.do?processo.codigo=',
+    'TJPI': 'https://www.tjpi.jus.br/themis-portal/processo/',
+    'TJRN': 'https://esaj.tjrn.jus.br/cpopg/show.do?processo.codigo=',
+    'TJPB': 'https://projudi.tjpb.jus.br/projudi/processo/detalheProcesso.do?numero=',
+    'TJAL': 'https://esaj.tjal.jus.br/cpopg/show.do?processo.codigo=',
+    'TJSE': 'https://www.tjse.jus.br/portal/consultas/processo?tipo=ELETRONICO&numero=',
+    'TJTO': 'https://esaj.tjto.jus.br/cpopg/show.do?processo.codigo=',
+    'TJRO': 'https://www.tjro.jus.br/consultasprocesso/process/',
+    'TJAC': 'https://esaj.tjac.jus.br/cpopg/show.do?processo.codigo=',
+    'TJAP': 'https://tucujuris.tjap.jus.br/tucujuris/pages/consulta-processo/consulta-processo.html?processo=',
+    'TJRR': 'https://tucujuris.tjrr.jus.br/tucujuris/pages/consulta-processo/consulta-processo.html?processo=',
+    // Federais
+    'TRF1': 'https://processual.trf1.jus.br/consultaProcessual/processo.php?proc=',
+    'TRF2': 'https://portal.trf2.jus.br/portal/processo/consulta-processual?proc=',
+    'TRF3': 'https://www.trf3.jus.br/trf3r/v1/processo/',
+    'TRF4': 'https://eproc.trf4.jus.br/eproc/controlador.php?acao=processo_consulta_publica&num_processo=',
+    'TRF5': 'https://eproc.trf5.jus.br/eproc/controlador.php?acao=processo_consulta_publica&num_processo=',
+    // Superiores
+    'STJ':  'https://processo.stj.jus.br/processo/pesquisa/?tipoPesquisa=tipoPesquisaNumeroRegistro&termo=',
+    'TST':  'https://consultaprocessual.tst.jus.br/consultaProcessual/consultaTstNumUnica.do?consulta=Consultar&numeroTst=',
+    'STF':  'https://portal.stf.jus.br/processos/pesquisar?numero=',
+};
+
+// Normaliza o nome do tribunal para obter a chave do mapeamento
+function normalizarTribunal(tribunal) {
+    if (!tribunal) return null;
+    // Remove acentos, maiuscula, retira espaços e pega sigla (ex: "Tribunal de Justiça do ES" → "TJES")
+    const t = tribunal.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    // Verifica se começa com a sigla conhecida
+    for (const sigla of Object.keys(TRIBUNAL_URLS)) {
+        if (t.startsWith(sigla) || t.includes(sigla)) return sigla;
+    }
+    return null;
+}
+
+// Gera URL direta do processo no portal do tribunal
+function gerarLinkTribunal(processo) {
+    const num = (processo.numero || '').replace(/\D/g, ''); // só dígitos
+    const tribunalRaw = processo.tribunal || processo.tribunal_descricao || '';
+    const sigla = normalizarTribunal(tribunalRaw);
+    if (!sigla || !num) return null;
+    return `${TRIBUNAL_URLS[sigla]}${num}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// Gerar conteúdo do detalhes.txt com links de tribunal clicáveis
+// ═══════════════════════════════════════════════════════════
+function gerarDetalhesTxt(lista, query, label) {
     const linhas = [];
+    const separador = '═'.repeat(60);
+
+    // Cabeçalho
+    linhas.push(separador);
+    const labelTopo = query.tipo === 'oab' ? `OAB: ${query.uf} ${query.numero}` : label;
+    linhas.push(`  PROCESSOS — ${labelTopo}`);
+    linhas.push(`  Gerado em: ${new Date().toLocaleString('pt-BR')}`);
+    linhas.push(`  Total: ${lista.length} processo(s)`);
+    linhas.push(separador);
+    linhas.push('');
 
     for (let i = 0; i < lista.length; i++) {
         const p = lista[i];
         const num = p.numero || 'N/A';
-        const linkProc = `${linkPublico}/processo/${encodeURIComponent(num)}`;
 
-        // Separador entre processos
         if (i > 0) {
             linhas.push('');
-            linhas.push('═'.repeat(60));
+            linhas.push(separador);
             linhas.push('');
         }
 
-        // Cabeçalho do processo
-        const labelTipo = query.tipo === 'oab' ? `OAB: ${query.uf}${query.numero}` : label;
-        linhas.push(labelTipo);
-        linhas.push(`NOME: Advogado: temp_${label.replace(/\s+/g, '_')}_detalhes.txt`);
-        linhas.push(`PROCESSO: ${num}`);
-        linhas.push(`LINK: ${linkProc}`);
-        linhas.push(`PROCURADOR: ${num}`);
-        linhas.push(`TRIBUNAL: ${p.tribunal || p.tribunal_descricao || 'N/A'}`);
+        linhas.push(`PROCESSO ${i + 1} de ${lista.length}`);
+        linhas.push(`NUMERO: ${num}`);
+
+        // Link direto do tribunal — o link clicável que o usuário pediu
+        const linkTribunal = gerarLinkTribunal(p);
+        const nomeTribunal = p.tribunal || p.tribunal_descricao || 'N/A';
+        linhas.push(`TRIBUNAL: ${nomeTribunal}`);
+        if (linkTribunal) {
+            linhas.push(`LINK TRIBUNAL: ${linkTribunal}`);
+        }
+
         if (p.classe) linhas.push(`CLASSE: ${p.classe}`);
         if (p.assunto) linhas.push(`ASSUNTO: ${p.assunto}`);
-        if (p.valor_causa) linhas.push(`VALOR: ${p.valor_causa}`);
-        if (p.data) linhas.push(`DATA INICIO: ${p.data}`);
-        if (p.data_ultima_movimentacao) linhas.push(`DATA ULTIMO MOVIMENTO: ${p.data_ultima_movimentacao}`);
+        if (p.grau) linhas.push(`GRAU: ${p.grau}`);
         if (p.orgaoJulgador) linhas.push(`ORGAO JULGADOR: ${p.orgaoJulgador}`);
+        if (p.valor_causa) linhas.push(`VALOR DA CAUSA: ${p.valor_causa}`);
+        if (p.data_distribuicao) linhas.push(`DATA DISTRIBUICAO: ${p.data_distribuicao}`);
+        if (p.data) linhas.push(`ULTIMA ATUALIZACAO: ${p.data}`);
 
         // Última movimentação
         if (p.movimentacoes && p.movimentacoes.length > 0) {
             const ultima = p.movimentacoes[0];
-            linhas.push(`ULTIMA MOVIMENTACAO: ${ultima.data || ''}`);
-            linhas.push(`  DESCRICAO: ${ultima.descricao || ultima.texto || ''}`);
+            linhas.push('');
+            linhas.push('ULTIMA MOVIMENTACAO:');
+            linhas.push(`  DATA: ${ultima.data || 'N/A'}`);
+            linhas.push(`  DESCRICAO: ${ultima.descricao || ultima.texto || 'N/A'}`);
         }
 
         linhas.push('');
@@ -581,32 +586,27 @@ function gerarDetalhesTxt(lista, query, label, linkPublico) {
             linhas.push('POLO ATIVO:');
             if (poloAtivo.length > 0) {
                 for (const parte of poloAtivo) {
-                    linhas.push(`- NOME: ${parte.nome || 'N/A'}`);
-                    if (parte.cpf) linhas.push(`- DOC: ${parte.cpf}`);
-                    if (parte.cnpj) linhas.push(`- DOC: ${parte.cnpj}`);
-                    // Telefones
+                    linhas.push(`  NOME: ${parte.nome || 'N/A'}`);
+                    if (parte.cpf) linhas.push(`  DOC: ${parte.cpf}`);
+                    if (parte.cnpj) linhas.push(`  DOC: ${parte.cnpj}`);
                     const tels = [];
                     if (parte.telefone) tels.push(parte.telefone);
                     if (parte.telefones) tels.push(...parte.telefones);
                     if (tels.length > 0) {
-                        linhas.push('- TELEFONES:');
-                        tels.forEach((t, idx) => linhas.push(`  ${idx + 1}. 📞 ${t}`));
+                        tels.forEach((t, idx) => linhas.push(`  TELEFONE ${idx + 1}: ${t}`));
                     }
-                    // Advogados
                     if (parte.advogados && parte.advogados.length > 0) {
                         for (const adv of parte.advogados) {
                             const nomeAdv = typeof adv === 'string' ? adv : (adv.nome || '');
-                            const cpfAdv = typeof adv === 'object' ? (adv.cpf || '') : '';
-                            linhas.push(`- ADVOGADO: ${nomeAdv}${cpfAdv ? ' (CPF: ' + cpfAdv + ')' : ''}`);
+                            const oabAdv = typeof adv === 'object' ? (adv.oab || adv.cpf || '') : '';
+                            linhas.push(`  ADVOGADO: ${nomeAdv}${oabAdv ? ' — OAB/CPF: ' + oabAdv : ''}`);
                         }
                     }
                 }
             } else if (p.polo_ativo) {
-                linhas.push(`- NOME: ${p.polo_ativo}`);
+                linhas.push(`  NOME: ${p.polo_ativo}`);
             }
         }
-
-        linhas.push('');
 
         // Polo Passivo
         const poloPassivo = (p.partes || []).filter(pt => {
@@ -615,32 +615,45 @@ function gerarDetalhesTxt(lista, query, label, linkPublico) {
         });
 
         if (poloPassivo.length > 0 || p.polo_passivo) {
+            linhas.push('');
             linhas.push('POLO PASSIVO:');
             if (poloPassivo.length > 0) {
                 for (const parte of poloPassivo) {
-                    linhas.push(`- NOME: ${parte.nome || 'N/A'}`);
-                    if (parte.cpf) linhas.push(`- DOC: ${parte.cpf}`);
-                    if (parte.cnpj) linhas.push(`- DOC: ${parte.cnpj}`);
+                    linhas.push(`  NOME: ${parte.nome || 'N/A'}`);
+                    if (parte.cpf) linhas.push(`  DOC: ${parte.cpf}`);
+                    if (parte.cnpj) linhas.push(`  DOC: ${parte.cnpj}`);
                     const tels = [];
                     if (parte.telefone) tels.push(parte.telefone);
                     if (parte.telefones) tels.push(...parte.telefones);
                     if (tels.length > 0) {
-                        linhas.push('- TELEFONES:');
-                        tels.forEach((t, idx) => linhas.push(`  ${idx + 1}. 📞 ${t}`));
+                        tels.forEach((t, idx) => linhas.push(`  TELEFONE ${idx + 1}: ${t}`));
                     }
                     if (parte.advogados && parte.advogados.length > 0) {
                         for (const adv of parte.advogados) {
                             const nomeAdv = typeof adv === 'string' ? adv : (adv.nome || '');
-                            const cpfAdv = typeof adv === 'object' ? (adv.cpf || '') : '';
-                            linhas.push(`- ADVOGADO: ${nomeAdv}${cpfAdv ? ' (CPF: ' + cpfAdv + ')' : ''}`);
+                            const oabAdv = typeof adv === 'object' ? (adv.oab || adv.cpf || '') : '';
+                            linhas.push(`  ADVOGADO: ${nomeAdv}${oabAdv ? ' — OAB/CPF: ' + oabAdv : ''}`);
                         }
                     }
                 }
             } else if (p.polo_passivo) {
-                linhas.push(`- NOME: ${p.polo_passivo}`);
+                linhas.push(`  NOME: ${p.polo_passivo}`);
+            }
+        }
+
+        // Movimentações completas (até 30)
+        if (p.movimentacoes && p.movimentacoes.length > 1) {
+            linhas.push('');
+            linhas.push(`MOVIMENTACOES (${p.movimentacoes.length} total):`);
+            for (const mov of p.movimentacoes.slice(0, 30)) {
+                linhas.push(`  ${mov.data || ''} — ${mov.descricao || mov.texto || ''}`);
             }
         }
     }
+
+    linhas.push('');
+    linhas.push(separador);
+    linhas.push(`Gerado em: ${new Date().toLocaleString('pt-BR')}`);
 
     return linhas.join('\n');
 }
