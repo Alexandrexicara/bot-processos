@@ -338,54 +338,93 @@ async function consultarDataJud(query) {
     return consultarProcesso(query.original || query);
 }
 
-// Extrai dados padronizados dos hits
+// Formata número de 20 dígitos para padrão CNJ: NNNNNNN-DD.AAAA.J.TT.OOOO
+function formatarNumeroCNJ(num) {
+    const d = String(num).replace(/\D/g, '');
+    if (d.length !== 20) return num; // devolve como veio se não tiver 20 dígitos
+    return `${d.slice(0,7)}-${d.slice(7,9)}.${d.slice(9,13)}.${d.slice(13,14)}.${d.slice(14,16)}.${d.slice(16,20)}`;
+}
+
+// Extrai dados padronizados dos hits — traz o máximo de campos disponíveis
 function extrairDados(hits) {
     const resultados = [];
 
     for (const hit of hits) {
         const p = hit._source;
-        
-        // Extrai partes do processo
+
+        // ── Partes: inclui CPF/CNPJ, telefone, OAB do advogado ──────────────
         const partes = [];
         if (p.partes) {
             for (const parte of p.partes) {
+                const advs = (parte.advogados || []).map(a => ({
+                    nome:     a.nome     || (typeof a === 'string' ? a : ''),
+                    oab:      a.numeroOAB || a.oab  || '',
+                    cpf:      a.cpf      || '',
+                    telefone: a.telefone || a.fone  || '',
+                    email:    a.email    || '',
+                }));
                 partes.push({
-                    nome: parte.nome || parte.polo || '',
-                    tipo: parte.tipo || '',
-                    polo: parte.polo || '',
-                    advogados: (parte.advogados || []).map(a => a.nome || a)
+                    nome:      parte.nome      || '',
+                    tipo:      parte.tipoParte  || parte.tipo || '',
+                    polo:      parte.polo       || '',
+                    cpf:       parte.cpf        || parte.documento || '',
+                    cnpj:      parte.cnpj       || '',
+                    telefone:  parte.telefone   || parte.fone || '',
+                    email:     parte.email      || '',
+                    endereco:  parte.endereco   || '',
+                    advogados: advs,
                 });
             }
         }
-        
-        // Extrai movimentacoes
+
+        // ── Movimentações: até 50 ─────────────────────────────────────────
         const movimentacoes = [];
         if (p.movimentacoes) {
-            for (const mov of p.movimentacoes.slice(0, 20)) {
+            for (const mov of p.movimentacoes.slice(0, 50)) {
                 movimentacoes.push({
-                    data: mov.dataMovimentacao || mov.data || '',
-                    descricao: mov.descricao || mov.texto || mov.tipo || ''
+                    data:     mov.dataMovimentacao || mov.data || '',
+                    descricao: mov.descricao || mov.texto || mov.nome || mov.tipo || '',
+                    complemento: mov.complemento || mov.observacao || '',
                 });
             }
         }
-        
+
+        // ── Assuntos: pode ser array ──────────────────────────────────────
+        let assuntoStr = '';
+        if (Array.isArray(p.assuntos) && p.assuntos.length > 0) {
+            assuntoStr = p.assuntos.map(a => a.nome || a).join(', ');
+        } else {
+            assuntoStr = p.assunto?.nome || p.assuntoProcessual || '';
+        }
+
+        // ── Número formatado CNJ ──────────────────────────────────────────
+        const numBruto  = p.numeroProcesso || '';
+        const numFormatado = formatarNumeroCNJ(numBruto);
+
         resultados.push({
-            numero: p.numeroProcesso,
-            tribunal: p.tribunal || p.nomeOrgao,
-            classe: p.classe?.nome || p.classeProcessual,
-            assunto: p.assunto?.nome || p.assuntoProcessual,
-            data: p.dataHoraUltimaAtualizacao || p["@timestamp"],
-            data_distribuicao: p.dataHoraDistribuicao || p.dataDistribuicao,
-            grau: p.grau,
-            orgaoJulgador: p.orgaoJulgador?.nome,
-            situacao: p.situacao || p.nivelSigilo,
-            valor_causa: p.valorCausa,
-            polo_ativo: p.partes?.filter(p => p.polo === 'ATIVO').map(p => p.nome).join(', ') || '',
-            polo_passivo: p.partes?.filter(p => p.polo === 'PASSIVO').map(p => p.nome).join(', ') || '',
-            partes: partes,
-            movimentacoes: movimentacoes,
-            sistema: p.sistema,
-            _score: hit._score
+            numero:                   numFormatado,
+            numero_raw:               numBruto,
+            tribunal:                 p.tribunal || p.nomeOrgao || p.siglaTribunal || '',
+            classe:                   p.classe?.nome || p.classeProcessual || '',
+            assunto:                  assuntoStr,
+            area:                     p.area?.nome || p.area || '',
+            grau:                     p.grau || '',
+            orgaoJulgador:            p.orgaoJulgador?.nome || p.nomeOrgaoJulgador || '',
+            relator:                  p.relator?.nome || p.nomeRelator || '',
+            situacao:                 p.situacao || p.nivelSigilo || '',
+            valor_causa:              p.valorCausa || '',
+            data:                     p.dataHoraUltimaAtualizacao || p['@timestamp'] || '',
+            data_distribuicao:        p.dataHoraDistribuicao || p.dataDistribuicao || '',
+            data_ultima_movimentacao: p.dataUltimaMovimentacao || '',
+            quantidade_movimentacoes: p.quantidadeMovimentacoes || (p.movimentacoes?.length) || '',
+            polo_ativo:               p.partes?.filter(x => x.polo === 'ATIVO').map(x => x.nome).join(', ') || '',
+            polo_passivo:             p.partes?.filter(x => x.polo === 'PASSIVO').map(x => x.nome).join(', ') || '',
+            partes,
+            movimentacoes,
+            sistema:                  p.sistema || '',
+            segredo_justica:          p.nivelSigilo > 0 || p.segredoJustica || false,
+            fonte:                    'DataJud (CNJ)',
+            _score:                   hit._score,
         });
     }
 

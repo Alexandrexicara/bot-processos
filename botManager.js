@@ -511,13 +511,29 @@ function normalizarTribunal(tribunal) {
     return null;
 }
 
+// Formata número bruto (20 dígitos) → padrão CNJ NNNNNNN-DD.AAAA.J.TT.OOOO
+function formatarCNJ(num) {
+    const d = String(num || '').replace(/\D/g, '');
+    if (d.length !== 20) return num;
+    return `${d.slice(0,7)}-${d.slice(7,9)}.${d.slice(9,13)}.${d.slice(13,14)}.${d.slice(14,16)}.${d.slice(16,20)}`;
+}
+
 // Gera URL direta do processo no portal do tribunal
+// Usa o número já formatado em CNJ (ou formata o raw) para portais que aceitam CNJ
+// e só dígitos para portais que precisam de número puro
 function gerarLinkTribunal(processo) {
-    const num = (processo.numero || '').replace(/\D/g, ''); // só dígitos
+    const raw  = (processo.numero_raw || processo.numero || '').replace(/\D/g, '');
+    const cnj  = processo.numero && processo.numero.includes('-') ? processo.numero : formatarCNJ(raw);
     const tribunalRaw = processo.tribunal || processo.tribunal_descricao || '';
     const sigla = normalizarTribunal(tribunalRaw);
-    if (!sigla || !num) return null;
-    return `${TRIBUNAL_URLS[sigla]}${num}`;
+    if (!sigla || !raw) return null;
+
+    // Portais que aceitam melhor o número formatado CNJ
+    const usaCNJ = ['TJSP','TJRJ','TJMG','TJRS','TJPR','TJBA','TJSC','TJCE',
+                     'TJMS','TJMT','TJAL','TJSE','TJTO','TJAC','TJES','TJGO',
+                     'TJPE','TJPA','TJAM','TJMA','TJPI','TJRN','TJPB','TJRR','TJAP'];
+    const num = usaCNJ.includes(sigla) ? cnj : raw;
+    return `${TRIBUNAL_URLS[sigla]}${encodeURIComponent(num)}`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -543,26 +559,37 @@ function gerarDetalhesHtml(lista, query, label) {
         if (filtro.length > 0) {
             for (const parte of filtro) {
                 h += `<div class="parte">`;
-                h += `<span class="campo">NOME:</span> <span class="valor">${esc(parte.nome) || 'N/A'}</span><br>`;
-                if (parte.cpf)  h += `<span class="campo">DOC:</span> <span class="valor">${esc(parte.cpf)}</span><br>`;
-                if (parte.cnpj) h += `<span class="campo">DOC:</span> <span class="valor">${esc(parte.cnpj)}</span><br>`;
+                h += `<span class="campo">NOME:</span> <span class="valor destaque">${esc(parte.nome) || 'N/A'}</span><br>`;
+                if (parte.tipo || parte.polo) h += `<span class="campo">TIPO:</span> <span class="valor">${esc(parte.tipo || parte.polo)}</span><br>`;
+                if (parte.cpf)     h += `<span class="campo">CPF:</span> <span class="valor">${esc(parte.cpf)}</span><br>`;
+                if (parte.cnpj)    h += `<span class="campo">CNPJ:</span> <span class="valor">${esc(parte.cnpj)}</span><br>`;
                 const tels = [];
                 if (parte.telefone) tels.push(parte.telefone);
                 if (parte.telefones) tels.push(...parte.telefones);
                 tels.forEach((t, i) => {
-                    h += `<span class="campo">TELEFONE ${i + 1}:</span> <span class="valor">${esc(t)}</span><br>`;
+                    h += `<span class="campo">📞 TELEFONE:</span> <span class="valor tel">${esc(t)}</span><br>`;
                 });
+                if (parte.email)    h += `<span class="campo">E-MAIL:</span> <span class="valor">${esc(parte.email)}</span><br>`;
+                if (parte.endereco) h += `<span class="campo">ENDEREÇO:</span> <span class="valor">${esc(parte.endereco)}</span><br>`;
                 if (parte.advogados && parte.advogados.length > 0) {
                     for (const adv of parte.advogados) {
                         const nomeAdv = typeof adv === 'string' ? adv : (adv.nome || '');
-                        const oabAdv = typeof adv === 'object' ? (adv.oab || adv.cpf || '') : '';
-                        h += `<span class="campo">ADVOGADO:</span> <span class="valor">${esc(nomeAdv)}${oabAdv ? ' — ' + esc(oabAdv) : ''}</span><br>`;
+                        const oabAdv  = typeof adv === 'object' ? (adv.oab  || '') : '';
+                        const cpfAdv  = typeof adv === 'object' ? (adv.cpf  || '') : '';
+                        const telAdv  = typeof adv === 'object' ? (adv.telefone || '') : '';
+                        const emailAdv= typeof adv === 'object' ? (adv.email || '') : '';
+                        h += `<span class="campo">⚖️ ADVOGADO:</span> <span class="valor adv">${esc(nomeAdv)}`;
+                        if (oabAdv)  h += ` &mdash; OAB: ${esc(oabAdv)}`;
+                        if (cpfAdv)  h += ` &mdash; CPF: ${esc(cpfAdv)}`;
+                        h += `</span><br>`;
+                        if (telAdv)   h += `&nbsp;&nbsp;&nbsp;<span class="campo">📞 TEL ADV:</span> <span class="valor tel">${esc(telAdv)}</span><br>`;
+                        if (emailAdv) h += `&nbsp;&nbsp;&nbsp;<span class="campo">EMAIL ADV:</span> <span class="valor">${esc(emailAdv)}</span><br>`;
                     }
                 }
                 h += `</div>`;
             }
         } else if (fallback) {
-            h += `<div class="parte"><span class="campo">NOME:</span> <span class="valor">${esc(fallback)}</span></div>`;
+            h += `<div class="parte"><span class="campo">NOME:</span> <span class="valor destaque">${esc(fallback)}</span></div>`;
         }
         h += `</div>`;
         return h;
@@ -594,15 +621,23 @@ function gerarDetalhesHtml(lista, query, label) {
             <div class="info-grid">
                 <div><span class="campo">TRIBUNAL:</span> <span class="valor">${nomeTribunal}</span></div>
                 ${linkTribunal
-                    ? `<div><span class="campo">LINK DO TRIBUNAL:</span> <a class="link" href="${esc(linkTribunal)}" target="_blank">${esc(linkTribunal)}</a></div>`
+                    ? `<div><span class="campo">🔗 LINK DO TRIBUNAL:</span> <a class="link" href="${esc(linkTribunal)}" target="_blank">${esc(linkTribunal)}</a></div>`
                     : ''}
-                ${p.classe ? `<div><span class="campo">CLASSE:</span> <span class="valor">${esc(p.classe)}</span></div>` : ''}
-                ${p.assunto ? `<div><span class="campo">ASSUNTO:</span> <span class="valor">${esc(p.assunto)}</span></div>` : ''}
-                ${p.grau ? `<div><span class="campo">GRAU:</span> <span class="valor">${esc(p.grau)}</span></div>` : ''}
+                ${p.classe    ? `<div><span class="campo">CLASSE:</span> <span class="valor">${esc(p.classe)}</span></div>` : ''}
+                ${p.assunto   ? `<div><span class="campo">ASSUNTO:</span> <span class="valor">${esc(p.assunto)}</span></div>` : ''}
+                ${p.area      ? `<div><span class="campo">ÁREA:</span> <span class="valor">${esc(p.area)}</span></div>` : ''}
+                ${p.grau      ? `<div><span class="campo">GRAU:</span> <span class="valor">${esc(p.grau)}</span></div>` : ''}
+                ${p.situacao  ? `<div><span class="campo">SITUAÇÃO:</span> <span class="valor">${esc(p.situacao)}</span></div>` : ''}
+                ${p.segredo_justica ? `<div><span class="campo">🔒 SEGREDO DE JUSTIÇA</span></div>` : ''}
                 ${p.orgaoJulgador ? `<div><span class="campo">ÓRGÃO JULGADOR:</span> <span class="valor">${esc(p.orgaoJulgador)}</span></div>` : ''}
-                ${p.valor_causa ? `<div><span class="campo">VALOR DA CAUSA:</span> <span class="valor">${esc(p.valor_causa)}</span></div>` : ''}
+                ${p.relator   ? `<div><span class="campo">RELATOR:</span> <span class="valor">${esc(p.relator)}</span></div>` : ''}
+                ${p.valor_causa ? `<div><span class="campo">💰 VALOR DA CAUSA:</span> <span class="valor destaque">${esc(p.valor_causa)}</span></div>` : ''}
                 ${p.data_distribuicao ? `<div><span class="campo">DATA DISTRIBUIÇÃO:</span> <span class="valor">${esc(p.data_distribuicao)}</span></div>` : ''}
-                ${p.data ? `<div><span class="campo">ÚLTIMA ATUALIZAÇÃO:</span> <span class="valor">${esc(p.data)}</span></div>` : ''}
+                ${p.data_ultima_movimentacao ? `<div><span class="campo">ÚLT. MOVIMENTAÇÃO:</span> <span class="valor">${esc(p.data_ultima_movimentacao)}</span></div>` : ''}
+                ${p.data      ? `<div><span class="campo">ÚLTIMA ATUALIZAÇÃO:</span> <span class="valor">${esc(p.data)}</span></div>` : ''}
+                ${p.quantidade_movimentacoes ? `<div><span class="campo">TOTAL MOVIMENTAÇÕES:</span> <span class="valor">${esc(p.quantidade_movimentacoes)}</span></div>` : ''}
+                ${p.sistema   ? `<div><span class="campo">SISTEMA:</span> <span class="valor">${esc(p.sistema)}</span></div>` : ''}
+                ${p.fonte     ? `<div><span class="campo">FONTE:</span> <span class="valor">${esc(p.fonte)}</span></div>` : ''}
             </div>
 
             ${p.movimentacoes && p.movimentacoes.length > 0 ? (() => {
@@ -623,8 +658,11 @@ function gerarDetalhesHtml(lista, query, label) {
             <div class="secao">
                 <div class="secao-titulo">MOVIMENTAÇÕES (${p.movimentacoes.length} total)</div>
                 <table class="movs">
-                    ${p.movimentacoes.slice(0, 30).map(m =>
-                        `<tr><td class="mov-data">${esc(m.data) || ''}</td><td class="mov-desc">${esc(m.descricao || m.texto) || ''}</td></tr>`
+                    ${p.movimentacoes.slice(0, 50).map(m =>
+                        `<tr>
+                          <td class="mov-data">${esc(m.data) || ''}</td>
+                          <td class="mov-desc">${esc(m.descricao || m.texto) || ''}${m.complemento ? `<br><span class="mov-comp">${esc(m.complemento)}</span>` : ''}</td>
+                        </tr>`
                     ).join('')}
                 </table>
             </div>` : ''}
@@ -649,15 +687,19 @@ function gerarDetalhesHtml(lista, query, label) {
   .info-grid { display: grid; grid-template-columns: 1fr; gap: 5px; margin-bottom: 14px; }
   .campo { color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
   .valor { color: #e6edf3; }
+  .valor.destaque { color: #f0f6fc; font-weight: 600; }
+  .valor.tel { color: #79c0ff; font-weight: 600; }
+  .valor.adv { color: #d2a8ff; }
   .link { color: #58a6ff; text-decoration: none; word-break: break-all; }
   .link:hover { text-decoration: underline; color: #79c0ff; }
   .secao { background: #0d1117; border-radius: 6px; padding: 12px; margin-top: 12px; }
   .secao-titulo { color: #3fb950; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px; }
-  .parte { padding: 6px 0; border-bottom: 1px solid #21262d; }
+  .parte { padding: 8px 0; border-bottom: 1px solid #21262d; line-height: 1.7; }
   .parte:last-child { border-bottom: none; }
   table.movs { width: 100%; border-collapse: collapse; margin-top: 4px; }
-  .mov-data { color: #8b949e; font-size: 12px; white-space: nowrap; padding: 3px 10px 3px 0; vertical-align: top; min-width: 100px; }
-  .mov-desc { color: #e6edf3; font-size: 13px; padding: 3px 0; }
+  .mov-data { color: #8b949e; font-size: 12px; white-space: nowrap; padding: 4px 10px 4px 0; vertical-align: top; min-width: 110px; }
+  .mov-desc { color: #e6edf3; font-size: 13px; padding: 4px 0; }
+  .mov-comp { color: #8b949e; font-size: 12px; font-style: italic; }
   .rodape { color: #484f58; font-size: 11px; text-align: center; margin-top: 30px; }
 </style>
 </head>
