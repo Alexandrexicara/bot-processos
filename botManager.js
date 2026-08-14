@@ -257,17 +257,17 @@ async function processarConsultaArquivo(bot, chatId, query, userId, label) {
             }
         }
 
-        // Gerar e enviar SOMENTE o arquivo detalhes.txt com links de tribunal
-        const txtContent = gerarDetalhesTxt(lista, query, label);
-        const txtBuffer = Buffer.from(txtContent, 'utf-8');
+        // Gerar e enviar SOMENTE o arquivo detalhes.html com links de tribunal
+        const htmlContent = gerarDetalhesHtml(lista, query, label);
+        const htmlBuffer = Buffer.from(htmlContent, 'utf-8');
 
         let fileName = '';
         if (query.tipo === 'oab') {
-            fileName = `OAB_${query.uf}${query.numero}_detalhes.txt`;
+            fileName = `OAB_${query.uf}${query.numero}_detalhes.html`;
         } else if (query.tipo === 'cpf' || query.tipo === 'cnpj') {
-            fileName = `${query.numero}_detalhes.txt`;
+            fileName = `${query.numero}_detalhes.html`;
         } else {
-            fileName = `${label.replace(/\s+/g, '_')}_detalhes.txt`;
+            fileName = `${label.replace(/\s+/g, '_')}_detalhes.html`;
         }
 
         const telefones = coletarTelefones(lista);
@@ -277,14 +277,14 @@ async function processarConsultaArquivo(bot, chatId, query, userId, label) {
             `✅ <b>${lista.length} processo(s) encontrado(s)</b>\n\n` +
             `${query.tipo === 'oab' ? `OAB: ${query.uf}${query.numero}` : `Busca: ${label}`}\n` +
             `${temTelefones ? '\n📞 Telefones incluídos' : ''}\n\n` +
-            `Cada processo tem o link do tribunal para acesso direto.`;
+            `Abra o arquivo no navegador — cada processo tem link clicável do tribunal.`;
 
-        await bot.sendDocument(chatId, txtBuffer, {
+        await bot.sendDocument(chatId, htmlBuffer, {
             caption: caption,
             parse_mode: 'HTML'
         }, {
             filename: fileName,
-            contentType: 'text/plain'
+            contentType: 'text/html'
         });
 
     } catch (err) {
@@ -518,6 +518,156 @@ function gerarLinkTribunal(processo) {
     const sigla = normalizarTribunal(tribunalRaw);
     if (!sigla || !num) return null;
     return `${TRIBUNAL_URLS[sigla]}${num}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// Gerar arquivo detalhes.html — fundo escuro, links clicáveis
+// ═══════════════════════════════════════════════════════════
+function gerarDetalhesHtml(lista, query, label) {
+    const labelTopo = query.tipo === 'oab' ? `OAB: ${query.uf} ${query.numero}` : label;
+    const agora = new Date().toLocaleString('pt-BR');
+
+    function esc(str) {
+        if (!str) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function blocoPartes(partes, titulo, fallback) {
+        const filtro = partes || [];
+        if (filtro.length === 0 && !fallback) return '';
+        let h = `<div class="secao"><div class="secao-titulo">${titulo}</div>`;
+        if (filtro.length > 0) {
+            for (const parte of filtro) {
+                h += `<div class="parte">`;
+                h += `<span class="campo">NOME:</span> <span class="valor">${esc(parte.nome) || 'N/A'}</span><br>`;
+                if (parte.cpf)  h += `<span class="campo">DOC:</span> <span class="valor">${esc(parte.cpf)}</span><br>`;
+                if (parte.cnpj) h += `<span class="campo">DOC:</span> <span class="valor">${esc(parte.cnpj)}</span><br>`;
+                const tels = [];
+                if (parte.telefone) tels.push(parte.telefone);
+                if (parte.telefones) tels.push(...parte.telefones);
+                tels.forEach((t, i) => {
+                    h += `<span class="campo">TELEFONE ${i + 1}:</span> <span class="valor">${esc(t)}</span><br>`;
+                });
+                if (parte.advogados && parte.advogados.length > 0) {
+                    for (const adv of parte.advogados) {
+                        const nomeAdv = typeof adv === 'string' ? adv : (adv.nome || '');
+                        const oabAdv = typeof adv === 'object' ? (adv.oab || adv.cpf || '') : '';
+                        h += `<span class="campo">ADVOGADO:</span> <span class="valor">${esc(nomeAdv)}${oabAdv ? ' — ' + esc(oabAdv) : ''}</span><br>`;
+                    }
+                }
+                h += `</div>`;
+            }
+        } else if (fallback) {
+            h += `<div class="parte"><span class="campo">NOME:</span> <span class="valor">${esc(fallback)}</span></div>`;
+        }
+        h += `</div>`;
+        return h;
+    }
+
+    let cards = '';
+    for (let i = 0; i < lista.length; i++) {
+        const p = lista[i];
+        const num = p.numero || 'N/A';
+        const linkTribunal = gerarLinkTribunal(p);
+        const nomeTribunal = esc(p.tribunal || p.tribunal_descricao || 'N/A');
+
+        const poloAtivo = (p.partes || []).filter(pt => {
+            const tipo = (pt.tipo || pt.polo || '').toLowerCase();
+            return tipo.includes('ativo') || tipo.includes('autor') || tipo.includes('requerente') || tipo.includes('impugnante');
+        });
+        const poloPassivo = (p.partes || []).filter(pt => {
+            const tipo = (pt.tipo || pt.polo || '').toLowerCase();
+            return tipo.includes('passivo') || tipo.includes('reu') || tipo.includes('réu') || tipo.includes('requerido') || tipo.includes('impugnado');
+        });
+
+        cards += `
+        <div class="card">
+            <div class="card-header">
+                <span class="processo-num">${esc(num)}</span>
+                <span class="idx">${i + 1} / ${lista.length}</span>
+            </div>
+
+            <div class="info-grid">
+                <div><span class="campo">TRIBUNAL:</span> <span class="valor">${nomeTribunal}</span></div>
+                ${linkTribunal
+                    ? `<div><span class="campo">LINK DO TRIBUNAL:</span> <a class="link" href="${esc(linkTribunal)}" target="_blank">${esc(linkTribunal)}</a></div>`
+                    : ''}
+                ${p.classe ? `<div><span class="campo">CLASSE:</span> <span class="valor">${esc(p.classe)}</span></div>` : ''}
+                ${p.assunto ? `<div><span class="campo">ASSUNTO:</span> <span class="valor">${esc(p.assunto)}</span></div>` : ''}
+                ${p.grau ? `<div><span class="campo">GRAU:</span> <span class="valor">${esc(p.grau)}</span></div>` : ''}
+                ${p.orgaoJulgador ? `<div><span class="campo">ÓRGÃO JULGADOR:</span> <span class="valor">${esc(p.orgaoJulgador)}</span></div>` : ''}
+                ${p.valor_causa ? `<div><span class="campo">VALOR DA CAUSA:</span> <span class="valor">${esc(p.valor_causa)}</span></div>` : ''}
+                ${p.data_distribuicao ? `<div><span class="campo">DATA DISTRIBUIÇÃO:</span> <span class="valor">${esc(p.data_distribuicao)}</span></div>` : ''}
+                ${p.data ? `<div><span class="campo">ÚLTIMA ATUALIZAÇÃO:</span> <span class="valor">${esc(p.data)}</span></div>` : ''}
+            </div>
+
+            ${p.movimentacoes && p.movimentacoes.length > 0 ? (() => {
+                const ult = p.movimentacoes[0];
+                return `<div class="secao">
+                    <div class="secao-titulo">ÚLTIMA MOVIMENTAÇÃO</div>
+                    <div class="parte">
+                        <span class="campo">DATA:</span> <span class="valor">${esc(ult.data) || 'N/A'}</span><br>
+                        <span class="campo">DESCRIÇÃO:</span> <span class="valor">${esc(ult.descricao || ult.texto) || 'N/A'}</span>
+                    </div>
+                </div>`;
+            })() : ''}
+
+            ${blocoPartes(poloAtivo, 'POLO ATIVO', p.polo_ativo)}
+            ${blocoPartes(poloPassivo, 'POLO PASSIVO', p.polo_passivo)}
+
+            ${p.movimentacoes && p.movimentacoes.length > 1 ? `
+            <div class="secao">
+                <div class="secao-titulo">MOVIMENTAÇÕES (${p.movimentacoes.length} total)</div>
+                <table class="movs">
+                    ${p.movimentacoes.slice(0, 30).map(m =>
+                        `<tr><td class="mov-data">${esc(m.data) || ''}</td><td class="mov-desc">${esc(m.descricao || m.texto) || ''}</td></tr>`
+                    ).join('')}
+                </table>
+            </div>` : ''}
+        </div>`;
+    }
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Processos — ${esc(labelTopo)}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d1117; color: #e6edf3; font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; padding: 20px; }
+  h1 { font-size: 18px; color: #58a6ff; margin-bottom: 4px; }
+  .subtitulo { color: #8b949e; font-size: 13px; margin-bottom: 24px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+  .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; border-bottom: 1px solid #30363d; padding-bottom: 10px; }
+  .processo-num { font-size: 15px; font-weight: bold; color: #f0f6fc; letter-spacing: .5px; }
+  .idx { color: #8b949e; font-size: 12px; }
+  .info-grid { display: grid; grid-template-columns: 1fr; gap: 5px; margin-bottom: 14px; }
+  .campo { color: #8b949e; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  .valor { color: #e6edf3; }
+  .link { color: #58a6ff; text-decoration: none; word-break: break-all; }
+  .link:hover { text-decoration: underline; color: #79c0ff; }
+  .secao { background: #0d1117; border-radius: 6px; padding: 12px; margin-top: 12px; }
+  .secao-titulo { color: #3fb950; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px; }
+  .parte { padding: 6px 0; border-bottom: 1px solid #21262d; }
+  .parte:last-child { border-bottom: none; }
+  table.movs { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  .mov-data { color: #8b949e; font-size: 12px; white-space: nowrap; padding: 3px 10px 3px 0; vertical-align: top; min-width: 100px; }
+  .mov-desc { color: #e6edf3; font-size: 13px; padding: 3px 0; }
+  .rodape { color: #484f58; font-size: 11px; text-align: center; margin-top: 30px; }
+</style>
+</head>
+<body>
+  <h1>Processos — ${esc(labelTopo)}</h1>
+  <div class="subtitulo">Gerado em: ${agora} &nbsp;·&nbsp; ${lista.length} processo(s)</div>
+  ${cards}
+  <div class="rodape">Gerado automaticamente</div>
+</body>
+</html>`;
 }
 
 // ═══════════════════════════════════════════════════════════
