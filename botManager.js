@@ -4,6 +4,7 @@ const pool = require('./db');
 const { consultarProcesso } = require('./apiRouter');
 const { parseMensagem } = require('./parser');
 const { gerarPDFProcesso } = require('./services/pdfService');
+const { enriquecerListaTJSP } = require('./services/tjspScraper');
 
 const bots = {};
 const BASE_URL = process.env.BASE_URL || '';
@@ -236,12 +237,22 @@ async function processarConsultaArquivo(bot, chatId, query, userId, label) {
             return;
         }
 
-        const lista = Array.isArray(resultados) ? resultados : [resultados];
+        let lista = Array.isArray(resultados) ? resultados : [resultados];
+
+        // ── Enriquecimento TJSP: busca partes, advogados e valor no site do tribunal ──
+        const temTJSP = lista.some(p => (p.tribunal || p.tribunal_descricao || '').toUpperCase().includes('TJSP'));
+        if (temTJSP) {
+            await bot.editMessageText(
+                `✅ Encontrados ${lista.length} processos — buscando dados completos no TJSP...`,
+                { chat_id: chatId, message_id: msgBuscando.message_id }
+            ).catch(() => {});
+            lista = await enriquecerListaTJSP(lista);
+        }
 
         await bot.editMessageText(
             `✅ Encontrados ${lista.length} processos — gerando detalhes...`,
             { chat_id: chatId, message_id: msgBuscando.message_id }
-        );
+        ).catch(() => {});
 
         // Salvar processos no banco
         for (const dados of lista) {
