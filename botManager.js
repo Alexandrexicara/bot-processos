@@ -456,56 +456,88 @@ function formatarProcessoMsg(p, linkPublico) {
 }
 
 // ═══════════════════════════════════════════════════════════
-// Mapeamento tribunal DataJud → URL de consulta pública
+// Mapeamento tribunal DataJud → função que gera URL de consulta pública pelo número CNJ
 // ═══════════════════════════════════════════════════════════
-const TRIBUNAL_URLS = {
-    // Tribunais estaduais
-    'TJSP': 'https://esaj.tjsp.jus.br/cpopg/show.do?processo.codigo=',
-    'TJRJ': 'https://www4.tjrj.jus.br/consultaProcessoWebV2/consultaMov.do?numProcesso=',
-    'TJMG': 'https://www4.tjmg.jus.br/juridico/sf/proc_resultado2.jsp?numProcesso=',
-    'TJRS': 'https://www.tjrs.jus.br/site_php/consulta/consulta_processo.php?q=',
-    'TJPR': 'https://projudi.tjpr.jus.br/projudi/processo/detalheProcesso.do?numero=',
-    'TJBA': 'https://esaj.tjba.jus.br/cpopg/show.do?processo.codigo=',
-    'TJSC': 'https://esaj.tjsc.jus.br/cpopg/show.do?processo.codigo=',
-    'TJDFT': 'https://cache.tjdft.jus.br/consultaProcessual/consultaProcessual?pId=',
-    'TJES': 'https://sistemas.tjes.jus.br/bnmp/consulta-processo?numero=',
-    'TJGO': 'https://projudi.tjgo.jus.br/BuscaProcesso?PaginaAtual=1&NumeroProcesso=',
-    'TJPE': 'https://srv01.tjpe.jus.br/consultaprocessoeletronico/processo/',
-    'TJCE': 'https://esaj.tjce.jus.br/cpopg/show.do?processo.codigo=',
-    'TJMS': 'https://esaj.tjms.jus.br/cpopg5/show.do?processo.codigo=',
-    'TJMT': 'https://consultasaj.tjmt.jus.br/cpopg/show.do?processo.codigo=',
-    'TJPA': 'https://libra.tjpa.jus.br/LIBRA/usuario/processo/cpopg/show?processo=',
-    'TJAM': 'https://consultasaj.tjam.jus.br/cposg/show.do?processo.codigo=',
-    'TJMA': 'https://consultasaj.tjma.jus.br/cpopg/show.do?processo.codigo=',
-    'TJPI': 'https://www.tjpi.jus.br/themis-portal/processo/',
-    'TJRN': 'https://esaj.tjrn.jus.br/cpopg/show.do?processo.codigo=',
-    'TJPB': 'https://projudi.tjpb.jus.br/projudi/processo/detalheProcesso.do?numero=',
-    'TJAL': 'https://esaj.tjal.jus.br/cpopg/show.do?processo.codigo=',
-    'TJSE': 'https://www.tjse.jus.br/portal/consultas/processo?tipo=ELETRONICO&numero=',
-    'TJTO': 'https://esaj.tjto.jus.br/cpopg/show.do?processo.codigo=',
-    'TJRO': 'https://www.tjro.jus.br/consultasprocesso/process/',
-    'TJAC': 'https://esaj.tjac.jus.br/cpopg/show.do?processo.codigo=',
-    'TJAP': 'https://tucujuris.tjap.jus.br/tucujuris/pages/consulta-processo/consulta-processo.html?processo=',
-    'TJRR': 'https://tucujuris.tjrr.jus.br/tucujuris/pages/consulta-processo/consulta-processo.html?processo=',
-    // Federais
-    'TRF1': 'https://processual.trf1.jus.br/consultaProcessual/processo.php?proc=',
-    'TRF2': 'https://portal.trf2.jus.br/portal/processo/consulta-processual?proc=',
-    'TRF3': 'https://www.trf3.jus.br/trf3r/v1/processo/',
-    'TRF4': 'https://eproc.trf4.jus.br/eproc/controlador.php?acao=processo_consulta_publica&num_processo=',
-    'TRF5': 'https://eproc.trf5.jus.br/eproc/controlador.php?acao=processo_consulta_publica&num_processo=',
-    // Superiores
-    'STJ':  'https://processo.stj.jus.br/processo/pesquisa/?tipoPesquisa=tipoPesquisaNumeroRegistro&termo=',
-    'TST':  'https://consultaprocessual.tst.jus.br/consultaProcessual/consultaTstNumUnica.do?consulta=Consultar&numeroTst=',
-    'STF':  'https://portal.stf.jus.br/processos/pesquisar?numero=',
+// Cada entrada é uma função (cnj, raw) => url
+// cnj = número formatado "NNNNNNN-DD.AAAA.J.TT.OOOO"
+// raw = 20 dígitos sem formatação
+const TRIBUNAL_URL_FN = {
+    // ── SAJ (TJSP, TJBA, TJCE, TJMS, TJMT, TJAL, TJTO, TJAC, TJRN, TJAM, TJMA) ──
+    // Busca por número unificado: search.do com cbPesquisa=NUMPROC
+    'TJSP': (cnj) => `https://esaj.tjsp.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJBA': (cnj) => `https://esaj.tjba.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJCE': (cnj) => `https://esaj.tjce.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJMS': (cnj) => `https://esaj.tjms.jus.br/cpopg5/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJMT': (cnj) => `https://consultasaj.tjmt.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJAL': (cnj) => `https://esaj.tjal.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJTO': (cnj) => `https://esaj.tjto.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJAC': (cnj) => `https://esaj.tjac.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJRN': (cnj) => `https://esaj.tjrn.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJAM': (cnj) => `https://consultasaj.tjam.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJMA': (cnj) => `https://consultasaj.tjma.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+    'TJSC': (cnj) => `https://esaj.tjsc.jus.br/cpopg/search.do?conversationId=&cbPesquisa=NUMPROC&dadosConsulta.valorConsultaNuUnificado=${encodeURIComponent(cnj)}&dadosConsulta.localPesquisa.cdLocal=-1&dadosConsulta.tipoNuProcesso=UNIFICADO`,
+
+    // ── RJ: usa número CNJ direto na URL ──
+    'TJRJ': (cnj) => `https://www3.tjrj.jus.br/consultaprocessual/processo?numProcesso=${encodeURIComponent(cnj)}`,
+
+    // ── MG: busca por número unificado ──
+    'TJMG': (cnj) => `https://www4.tjmg.jus.br/juridico/sf/proc_resultado2.jsp?listaProcessos=${encodeURIComponent(cnj)}`,
+
+    // ── RS: busca simples ──
+    'TJRS': (cnj) => `https://www.tjrs.jus.br/site_php/consulta/consulta_processo.php?q=${encodeURIComponent(cnj)}`,
+
+    // ── PR: Projudi ──
+    'TJPR': (cnj) => `https://projudi.tjpr.jus.br/projudi/processo/detalheProcesso.do?numero=${encodeURIComponent(cnj)}`,
+
+    // ── TJDFT ──
+    'TJDFT': (cnj) => `https://cache.tjdft.jus.br/consultaProcessual/consultaProcessual?pId=${encodeURIComponent(cnj)}`,
+
+    // ── ES ──
+    'TJES': (cnj) => `https://sistemas.tjes.jus.br/bnmp/consulta-processo?numero=${encodeURIComponent(cnj)}`,
+
+    // ── GO: Projudi ──
+    'TJGO': (cnj) => `https://projudi.tjgo.jus.br/BuscaProcesso?PaginaAtual=1&NumeroProcesso=${encodeURIComponent(cnj)}`,
+
+    // ── PE ──
+    'TJPE': (cnj) => `https://srv01.tjpe.jus.br/consultaprocessoeletronico/processo/${encodeURIComponent(cnj)}`,
+
+    // ── PA ──
+    'TJPA': (cnj) => `https://libra.tjpa.jus.br/LIBRA/usuario/processo/cpopg/show?processo=${encodeURIComponent(cnj)}`,
+
+    // ── PI ──
+    'TJPI': (cnj) => `https://www.tjpi.jus.br/themis-portal/processo/${encodeURIComponent(cnj)}`,
+
+    // ── PB: Projudi ──
+    'TJPB': (cnj) => `https://projudi.tjpb.jus.br/projudi/processo/detalheProcesso.do?numero=${encodeURIComponent(cnj)}`,
+
+    // ── SE ──
+    'TJSE': (cnj) => `https://www.tjse.jus.br/portal/consultas/processo?tipo=ELETRONICO&numero=${encodeURIComponent(cnj)}`,
+
+    // ── RO ──
+    'TJRO': (cnj) => `https://www.tjro.jus.br/consultasprocesso/process/${encodeURIComponent(cnj)}`,
+
+    // ── AP / RR: TucuJuris ──
+    'TJAP': (cnj) => `https://tucujuris.tjap.jus.br/tucujuris/pages/consulta-processo/consulta-processo.html?processo=${encodeURIComponent(cnj)}`,
+    'TJRR': (cnj) => `https://tucujuris.tjrr.jus.br/tucujuris/pages/consulta-processo/consulta-processo.html?processo=${encodeURIComponent(cnj)}`,
+
+    // ── Federais ──
+    'TRF1': (_cnj, raw) => `https://processual.trf1.jus.br/consultaProcessual/processo.php?proc=${raw}`,
+    'TRF2': (_cnj, raw) => `https://portal.trf2.jus.br/portal/processo/consulta-processual?proc=${raw}`,
+    'TRF3': (_cnj, raw) => `https://www.trf3.jus.br/trf3r/v1/processo/${raw}`,
+    'TRF4': (_cnj, raw) => `https://eproc.trf4.jus.br/eproc/controlador.php?acao=processo_consulta_publica&num_processo=${raw}`,
+    'TRF5': (_cnj, raw) => `https://eproc.trf5.jus.br/eproc/controlador.php?acao=processo_consulta_publica&num_processo=${raw}`,
+
+    // ── Superiores ──
+    'STJ':  (_cnj, raw) => `https://processo.stj.jus.br/processo/pesquisa/?tipoPesquisa=tipoPesquisaNumeroRegistro&termo=${raw}`,
+    'TST':  (cnj) => `https://consultaprocessual.tst.jus.br/consultaProcessual/consultaTstNumUnica.do?consulta=Consultar&numeroTst=${encodeURIComponent(cnj)}`,
+    'STF':  (cnj) => `https://portal.stf.jus.br/processos/pesquisar?numero=${encodeURIComponent(cnj)}`,
 };
 
 // Normaliza o nome do tribunal para obter a chave do mapeamento
 function normalizarTribunal(tribunal) {
     if (!tribunal) return null;
-    // Remove acentos, maiuscula, retira espaços e pega sigla (ex: "Tribunal de Justiça do ES" → "TJES")
     const t = tribunal.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    // Verifica se começa com a sigla conhecida
-    for (const sigla of Object.keys(TRIBUNAL_URLS)) {
+    for (const sigla of Object.keys(TRIBUNAL_URL_FN)) {
         if (t.startsWith(sigla) || t.includes(sigla)) return sigla;
     }
     return null;
@@ -519,21 +551,15 @@ function formatarCNJ(num) {
 }
 
 // Gera URL direta do processo no portal do tribunal
-// Usa o número já formatado em CNJ (ou formata o raw) para portais que aceitam CNJ
-// e só dígitos para portais que precisam de número puro
 function gerarLinkTribunal(processo) {
-    const raw  = (processo.numero_raw || processo.numero || '').replace(/\D/g, '');
-    const cnj  = processo.numero && processo.numero.includes('-') ? processo.numero : formatarCNJ(raw);
+    const raw = (processo.numero_raw || processo.numero || '').replace(/\D/g, '');
+    const cnj = processo.numero && processo.numero.includes('-') ? processo.numero : formatarCNJ(raw);
     const tribunalRaw = processo.tribunal || processo.tribunal_descricao || '';
     const sigla = normalizarTribunal(tribunalRaw);
     if (!sigla || !raw) return null;
-
-    // Portais que aceitam melhor o número formatado CNJ
-    const usaCNJ = ['TJSP','TJRJ','TJMG','TJRS','TJPR','TJBA','TJSC','TJCE',
-                     'TJMS','TJMT','TJAL','TJSE','TJTO','TJAC','TJES','TJGO',
-                     'TJPE','TJPA','TJAM','TJMA','TJPI','TJRN','TJPB','TJRR','TJAP'];
-    const num = usaCNJ.includes(sigla) ? cnj : raw;
-    return `${TRIBUNAL_URLS[sigla]}${encodeURIComponent(num)}`;
+    const fn = TRIBUNAL_URL_FN[sigla];
+    if (!fn) return null;
+    return fn(cnj, raw);
 }
 
 // ═══════════════════════════════════════════════════════════
